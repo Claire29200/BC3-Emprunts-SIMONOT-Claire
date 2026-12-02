@@ -1,78 +1,73 @@
+﻿require('dotenv').config({ quiet: true })
 const express = require('express')
-const bodyParser = require('body-parser')
+const helmet = require('helmet')
+const rateLimit = require('express-rate-limit')
 const booksrouter = require('./router/books')
 const usersRouter = require('./router/users')
 const cors = require('cors')
 const path = require('path')
 const cookieParser = require('cookie-parser')
-const jwt = require('jsonwebtoken')
 const db = require('./services/database')
+const { authenticateToken } = require('./middleware/auth')
 
-const JWT_SECRET = "HelloThereImObiWan"
-function authenticateToken(req, res, next) {
-    const token = req.cookies.token
-    if (!token) return res.sendStatus(401)
-
-    jwt.verify(token, JWT_SECRET, (err, user) => {
-        if (err) return res.sendStatus(403)
-        req.user = user
-        next()
-    })
-}
+// Origines autorisées lues dans le .env (avant : une URL de production écrite en dur)
 const corsOptions = {
-    origin: 'https://exam.andragogy.fr',
+    origin: (process.env.CLIENT_URL || 'http://localhost:5173').split(','),
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-    credentials: true,
+    credentials: true, // nécessaire pour envoyer le cookie HttpOnly
     optionsSuccessStatus: 204
 }
 
+// Anti brute-force sur la connexion
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: Number(process.env.LOGIN_LIMIT) || 10,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { message: 'Trop de tentatives, réessayez dans 15 minutes' }
+})
+
 const router = express.Router()
-router.use(bodyParser.json());
-router.use(cors(corsOptions));
-router.use(cookieParser());
-router.use('/api/books', booksrouter);
-router.use('/api/users', usersRouter);
+router.use(helmet({
+    contentSecurityPolicy: {
+        directives: {
+            "img-src": ["'self'", 'data:', 'https:'], // couvertures hébergées sur des CDN
+            "connect-src": ["'self'"],
+            "frame-ancestors": ["'none'"]             // anti-clickjacking
+        }
+    }
+}))
+router.use(cors(corsOptions))
+router.use(express.json({ limit: '20kb' }))
+router.use(cookieParser())
+router.use('/api/users/login', loginLimiter)
+router.use('/api/books', booksrouter)
+router.use('/api/users', usersRouter)
 
 router.post('/api/logout', (req, res) => {
-    req.session.destroy();
-    res.json({ message: 'Déconnexion réussie' });
-});
+    // Avant : req.session.destroy() alors qu'il n'y a pas de session => crash
+    res.clearCookie('token', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production' })
+    res.json({ message: 'Déconnexion réussie' })
+})
 
 router.get('/api/session', authenticateToken, (req, res) => {
-    if (req?.user) {
-        res.json({ user: req.user });
-    } else {
-        res.status(401).json({ message: 'Non authentifié' });
-    }
-});
+    res.json({ user: req.user })
+})
 
 router.get('/api/statistics', (req, res) => {
-    const totalBooksQuery = 'SELECT COUNT(*) AS total_books FROM livres';
-    const totalUsersQuery = 'SELECT COUNT(*) AS total_users FROM utilisateurs';
-
-    db.query(totalBooksQuery, (err, booksResult) => {
-        if (err) throw err;
-        db.query(totalUsersQuery, (err, usersResult) => {
-            if (err) throw err;
-            res.json({
-                total_books: booksResult[0].total_books,
-                total_users: usersResult[0].total_users
-            });
-        });
-    });
-});
-
-router.use('/', express.static(path.join(__dirname, "./webpub")))
-router.use(express.static(path.join(__dirname, "./webpub")))
-router.use('/*', (_, res) => {
-    res.sendFile(
-        path.join(__dirname, "./webpub/index.html")
-    );
+    const sql = 'SELECT (SELECT COUNT(*) FROM livres) AS total_books, (SELECT COUNT(*) FROM utilisateurs) AS total_users'
+    db.query(sql, (err, result) => {
+        if (err) {
+            console.error(err)
+            return res.status(500).json({ message: 'Erreur serveur' })
+        }
+        res.json(result[0])
+    })
 })
-router.get("*", (_, res) => {
-    res.sendFile(
-        path.join(__dirname, "./webpub/index.html")
-    );
-});
 
-module.exports = router;
+router.use(express.static(path.join(__dirname, './webpub')))
+router.get('*', (_, res) => {
+    res.sendFile(path.join(__dirname, './webpub/index.html'))
+})
+
+module.exports = router
