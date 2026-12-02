@@ -117,4 +117,52 @@ router.get('/', requireRole(...STAFF), async (_, res) => {
         serverError(res, err)
     }
 })
+// ---------- UPDATE : déclarer le retour d'un livre ----------
+router.patch('/:id/return', writeLimiter, async (req, res) => {
+    const loanId = parseId(req.params.id)
+    if (!loanId) return res.status(400).json({ message: 'Emprunt invalide' })
+
+    let conn
+    try {
+        conn = await pool.getConnection()
+        await conn.beginTransaction()
+        const [loans] = await conn.execute(
+            'SELECT id_utilisateur, id_livre, date_retour_effective FROM emprunts WHERE id_emprunt = ? FOR UPDATE',
+            [loanId]
+        )
+        if (loans.length === 0) {
+            await conn.rollback()
+            return res.status(404).json({ message: 'Emprunt introuvable' })
+        }
+        const loan = loans[0]
+        // Anti-IDOR : seul l'emprunteur (ou le personnel, au comptoir) peut déclarer le retour
+        const isStaff = STAFF.includes(req.user.role)
+        if (loan.id_utilisateur !== req.user.id && !isStaff) {
+            await conn.rollback()
+            return res.status(403).json({ message: 'Accès interdit' })
+        }
+        if (loan.date_retour_effective !== null) {
+            await conn.rollback()
+            return res.status(409).json({ message: 'Ce livre a déjà été rendu' })
+        }
+        // Double verrou : la condition sur l'emprunteur est AUSSI dans la requête SQL
+        const [upd] = await conn.execute(
+            `UPDATE emprunts SET date_retour_effective = CURDATE()
+             WHERE id_emprunt = ? AND date_retour_effective IS NULL AND (id_utilisateur = ? OR ?)`,
+            [loanId, req.user.id, isStaff ? 1 : 0]
+        )
+        if (upd.affectedRows !== 1) {
+            await conn.rollback()
+            return res.status(409).json({ message: 'Retour impossible' })
+        }
+        await conn.execute("UPDATE livres SET statut = 'disponible' WHERE id = ?", [loan.id_livre])
+        await conn.commit()
+        res.json({ message: 'Retour enregistré' })
+    } catch (err) {
+        if (conn) await conn.rollback().catch(() => {})
+        serverError(res, err)
+    } finally {
+        if (conn) conn.release()
+    }
+})
 module.exports = router
