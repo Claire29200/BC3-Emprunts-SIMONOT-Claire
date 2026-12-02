@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+﻿import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import './../styles/sidebar.css'
 const base = import.meta.env.VITE_BASE_URL || '/'
@@ -55,7 +55,7 @@ const Sidebar = ({userT}) => {
                         <li>Bonjour {user.email}</li>
                         <li style={{textAlign: 'right'}}><i>{user.role}</i></li>
                         <li><Link to="/books">Voir la liste des livres</Link></li>
-                        <li><Link to="/profile">Mon profil</Link></li>
+                        <li><Link to="/loans">Mes emprunts</Link></li>
                         <li><button onClick={handleLogout}>Déconnexion</button></li>
                     </>
                 ) : (

@@ -248,3 +248,26 @@ p {
     display: block;
     margin: 0 auto; 
 }
+/* ---------- Emprunts ---------- */
+.overdue-banner {
+    background-color: #FFF3CD;
+    color: #856404;
+    border-left: 6px solid #DC3545;
+    padding: 12px 20px;
+    margin: 10px 20px 0;
+    border-radius: 4px;
+    font-weight: 500;
+}
+.badge { padding: 4px 10px; border-radius: 12px; font-size: 0.85em; color: white; white-space: nowrap; }
+.badge-ok { background-color: #007BFF; }
+.badge-late { background-color: #DC3545; }
+.badge-done { background-color: #6C757D; }
+.row-late { background-color: #FDECEA; }
+.msg-success { color: #155724; background: #D4EDDA; padding: 8px 12px; border-radius: 4px; }
+.msg-error { color: #721C24; background: #F8D7DA; padding: 8px 12px; border-radius: 4px; }
+.borrow-form { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 15px; max-width: 600px; justify-content: center; }
+.borrow-form input[type="date"] { padding: 8px; }
+/* Charte graphique : boutons en couleur primaire (le index.css du modele Vite les rendait blancs) */
+.container button, #sidebar button { background-color: #007BFF; color: #FFFFFF; }
+.container button:hover, #sidebar button:hover { background-color: #0056b3; }
+.container img.book-image { max-width: 90px; height: auto; }
