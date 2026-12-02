@@ -2,3 +2,4 @@ node_modules/
 .env
 webpub/
 .DS_Store
+config/mysql_public_key.pem
