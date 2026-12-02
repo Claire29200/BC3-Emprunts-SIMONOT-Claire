@@ -42,7 +42,7 @@ const Sidebar = ({userT}) => {
             .then(() => {
                 setUser(null);
                 window.location.href = '/';
-            })
+            }).catch(() => setUser(null)) // même en cas d'erreur réseau, on vide la session locale
     }
 
     return (

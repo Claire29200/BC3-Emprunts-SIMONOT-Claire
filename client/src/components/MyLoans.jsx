@@ -16,14 +16,14 @@ const MyLoans = () => {
             else setError(err.message)
         })
 
-    useEffect(() => { load() }, [])
+    useEffect(() => { void load() }, []) // load() gère ses erreurs dans son .catch
 
     const handleReturn = async (loan) => {
         setMessage(''); setError('')
         try {
             await returnLoan(loan.id_emprunt)
             setMessage(`Retour de « ${loan.titre} » enregistré. Merci !`)
-            load()
+            void load()
         } catch (err) {
             setError(err.message)
         }
