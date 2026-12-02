@@ -4,6 +4,7 @@ const helmet = require('helmet')
 const rateLimit = require('express-rate-limit')
 const booksrouter = require('./router/books')
 const usersRouter = require('./router/users')
+const loansRouter = require('./router/loans')
 const cors = require('cors')
 const path = require('path')
 const cookieParser = require('cookie-parser')
@@ -43,6 +44,7 @@ router.use(cookieParser())
 router.use('/api/users/login', loginLimiter)
 router.use('/api/books', booksrouter)
 router.use('/api/users', usersRouter)
+router.use('/api/loans', loansRouter)
 
 router.post('/api/logout', (req, res) => {
     // Avant : req.session.destroy() alors qu'il n'y a pas de session => crash

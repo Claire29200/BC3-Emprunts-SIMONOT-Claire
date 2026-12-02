@@ -1,0 +1,80 @@
+﻿const express = require('express')
+const rateLimit = require('express-rate-limit')
+const db = require('./../services/database')
+const { authenticateToken } = require('./../middleware/auth')
+
+const router = express.Router()
+const pool = db.promise() // version "promesses" du pool : permet async/await et les transactions
+
+const MAX_DAYS = 30
+
+// Anti-spam : limite les emprunts en rafale (disponibilité)
+const writeLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: Number(process.env.LOAN_LIMIT) || 20,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { message: 'Trop de requêtes, réessayez plus tard' }
+})
+
+// Identifiant strictement entier positif, sinon null ("4 OR 1=1" => null)
+const parseId = (value) => {
+    const n = Number(value)
+    return Number.isInteger(n) && n > 0 ? n : null
+}
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+const serverError = (res, err) => {
+    console.error('[loans]', err) // détail en log serveur uniquement
+    res.status(500).json({ message: 'Erreur serveur' })
+}
+
+// Toutes les routes d'emprunt exigent d'être connecté
+router.use(authenticateToken)
+
+// ---------- CREATE : emprunter un livre disponible ----------
+router.post('/', writeLimiter, async (req, res) => {
+    const bookId = parseId(req.body?.id_livre)
+    const dueDate = req.body?.date_retour_prevue
+    if (!bookId) return res.status(400).json({ message: 'Livre invalide' })
+    if (typeof dueDate !== 'string' || !DATE_RE.test(dueDate)) {
+        return res.status(400).json({ message: 'Date de retour invalide (AAAA-MM-JJ)' })
+    }
+
+    let conn
+    try {
+        // La règle des 30 jours est calculée par MySQL (même horloge que CURDATE)
+        const [[check]] = await pool.execute('SELECT DATEDIFF(?, CURDATE()) AS jours', [dueDate])
+        if (check.jours === null || check.jours < 1 || check.jours > MAX_DAYS) {
+            return res.status(400).json({ message: `La date de retour doit être comprise entre demain et ${MAX_DAYS} jours` })
+        }
+
+        conn = await pool.getConnection()
+        await conn.beginTransaction()
+        // FOR UPDATE verrouille la ligne : deux emprunts simultanés du même livre sont impossibles
+        const [books] = await conn.execute('SELECT statut FROM livres WHERE id = ? FOR UPDATE', [bookId])
+        if (books.length === 0) {
+            await conn.rollback()
+            return res.status(404).json({ message: 'Livre introuvable' })
+        }
+        if (books[0].statut !== 'disponible') {
+            await conn.rollback()
+            return res.status(409).json({ message: 'Ce livre est déjà emprunté' })
+        }
+        // L'emprunteur vient TOUJOURS du token, jamais du corps de la requête
+        const [result] = await conn.execute(
+            'INSERT INTO emprunts (id_utilisateur, id_livre, date_emprunt, date_retour_prevue) VALUES (?, ?, CURDATE(), ?)',
+            [req.user.id, bookId, dueDate]
+        )
+        await conn.execute("UPDATE livres SET statut = 'emprunté' WHERE id = ?", [bookId])
+        await conn.commit()
+        res.status(201).json({ message: 'Emprunt enregistré', id_emprunt: result.insertId })
+    } catch (err) {
+        if (conn) await conn.rollback().catch(() => {})
+        serverError(res, err)
+    } finally {
+        if (conn) conn.release() // on rend toujours la connexion au pool
+    }
+})
+
+module.exports = router
