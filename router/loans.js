@@ -1,7 +1,7 @@
 ﻿const express = require('express')
 const rateLimit = require('express-rate-limit')
 const db = require('./../services/database')
-const { authenticateToken } = require('./../middleware/auth')
+const { authenticateToken, requireRole } = require('./../middleware/auth')
 
 const router = express.Router()
 const pool = db.promise() // version "promesses" du pool : permet async/await et les transactions
@@ -77,4 +77,44 @@ router.post('/', writeLimiter, async (req, res) => {
     }
 })
 
+const STAFF = ['gestionnaire', 'admin']
+
+// Champs renvoyés au client : en_retard est calculé par MySQL
+// (non rendu ET date prévue dépassée), avec l'horloge du serveur, pas celle du navigateur
+const LOAN_FIELDS = `e.id_emprunt, e.id_livre, l.titre, l.auteur, l.photo_url,
+    e.date_emprunt, e.date_retour_prevue, e.date_retour_effective,
+    (e.date_retour_effective IS NULL AND CURDATE() > e.date_retour_prevue) AS en_retard,
+    GREATEST(DATEDIFF(CURDATE(), e.date_retour_prevue), 0) AS jours_retard`
+
+// ---------- READ : historique de MES emprunts + nombre de retards ----------
+router.get('/me', async (req, res) => {
+    try {
+        const [rows] = await pool.execute(
+            `SELECT ${LOAN_FIELDS}
+             FROM emprunts e JOIN livres l ON l.id = e.id_livre
+             WHERE e.id_utilisateur = ?
+             ORDER BY e.date_retour_effective IS NOT NULL, e.date_retour_prevue`,
+            [req.user.id] // uniquement les emprunts de l'utilisateur du token
+        )
+        const loans = rows.map(r => ({ ...r, en_retard: Boolean(r.en_retard) }))
+        res.json({ loans, retards: loans.filter(l => l.en_retard).length })
+    } catch (err) {
+        serverError(res, err)
+    }
+})
+
+// ---------- READ (gestionnaire / admin) : tous les emprunts en cours ----------
+router.get('/', requireRole(...STAFF), async (_, res) => {
+    try {
+        const [rows] = await pool.execute(
+            `SELECT ${LOAN_FIELDS}, u.nom, u.prenom
+             FROM emprunts e JOIN livres l ON l.id = e.id_livre JOIN utilisateurs u ON u.id = e.id_utilisateur
+             WHERE e.date_retour_effective IS NULL
+             ORDER BY e.date_retour_prevue`
+        )
+        res.json(rows.map(r => ({ ...r, en_retard: Boolean(r.en_retard) })))
+    } catch (err) {
+        serverError(res, err)
+    }
+})
 module.exports = router
