@@ -15,13 +15,11 @@ const Sidebar = ({userT}) => {
             else throw new Error("Account not found")
         })
         .then(data => {
-            console.log(data)
             setUser(data.user)
         })
             .catch(error => setUser(null))
     }, [])
     useEffect(() => {
-        console.log(userT)
         fetch(base+'api/session', {
             credentials: 'include'
         })
