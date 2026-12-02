@@ -69,7 +69,10 @@ router.get('/api/statistics', (req, res) => {
 
 router.use(express.static(path.join(__dirname, './webpub')))
 router.get('*', (_, res) => {
-    res.sendFile(path.join(__dirname, './webpub/index.html'))
+    res.sendFile(path.join(__dirname, './webpub/index.html'), (err) => {
+        // Avant : l'erreur affichait le chemin complet du serveur (fuite d'information)
+        if (err) res.status(404).json({ message: 'Page introuvable' })
+    })
 })
 
 module.exports = router
